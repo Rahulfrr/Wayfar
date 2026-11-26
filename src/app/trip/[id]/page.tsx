@@ -3,7 +3,6 @@ import { createClient } from "@/lib/supabase/server";
 import { COVER_PRESETS } from "@/lib/trip-presets";
 import { TripCountdownStage } from "@/components/trip/TripCountdownStage";
 import { InviteLinkManager } from "@/components/trip/InviteLinkManager";
-import { ReminderSchedulerCard } from "@/components/trip/ReminderSchedulerCard";
 
 interface TripPageProps {
   params: Promise<{ id: string }>;
@@ -70,21 +69,6 @@ export default async function TripRoomPage({ params }: TripPageProps) {
   const isOwner =
     trip.created_by === user.id || currentMember?.role === "owner";
 
-  const { data: reminders } = currentMember
-    ? await supabase
-        .from("email_reminders")
-        .select(
-          "id, recipient_email, scheduled_for, status, sent_at, resend_message_id"
-        )
-        .eq("trip_id", trip.id)
-        .eq("participant_id", currentMember.id)
-        .in("status", ["pending", "processing", "sent", "failed"])
-        .order("created_at", { ascending: false })
-        .limit(1)
-    : { data: [] };
-
-  const activeReminder = reminders?.[0] ?? null;
-
   const coverImageUrl = resolveCoverImageUrl(
     trip.cover_image_path,
     process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -105,24 +89,14 @@ export default async function TripRoomPage({ params }: TripPageProps) {
         members={memberList}
       />
 
-      {currentMember && (
+      {isOwner && trip.invite_token && (
         <section className="mx-auto max-w-7xl px-5 pb-20 sm:px-8 md:px-12 md:pb-28">
-          <div className="grid gap-8 lg:grid-cols-2">
-            <ReminderSchedulerCard
+          <div className="max-w-2xl">
+            <InviteLinkManager
               tripId={trip.id}
-              tripDate={trip.trip_date}
-              timezone={trip.timezone}
-              defaultEmail={user.email ?? ""}
-              activeReminder={activeReminder}
+              inviteToken={trip.invite_token}
+              inviteEnabled={trip.invite_enabled ?? true}
             />
-
-            {isOwner && trip.invite_token && (
-              <InviteLinkManager
-                tripId={trip.id}
-                inviteToken={trip.invite_token}
-                inviteEnabled={trip.invite_enabled ?? true}
-              />
-            )}
           </div>
         </section>
       )}
