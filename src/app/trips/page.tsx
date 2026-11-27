@@ -12,6 +12,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { COVER_PRESETS } from "@/lib/trip-presets";
 import { formatTripSchedule } from "@/lib/trip-countdown";
+import { DeleteTripButton } from "@/components/trip/DeleteTripButton";
 
 function resolveCoverImageUrl(
   coverPath: string | null | undefined,
@@ -186,21 +187,33 @@ export default async function MyTripsHistoryPage() {
                         key={trip.id}
                         className="surface-elevated group flex flex-col overflow-hidden rounded-[3px] transition-all duration-300 hover:-translate-y-0.5"
                       >
-                        <Link
-                          href={`/trip/${trip.id}`}
-                          className="relative block aspect-[16/10] w-full overflow-hidden bg-[#142B35]"
-                        >
-                          <img
-                            src={cover}
-                            alt={trip.destination}
-                            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-[#0D1D24]/70 via-transparent to-transparent" />
-                          <span className="eyebrow-label absolute bottom-3 left-4 inline-flex items-center gap-1.5 text-[10px] text-[#F4F0E7]">
+                        <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#142B35]">
+                          <Link
+                            href={`/trip/${trip.id}`}
+                            className="block h-full w-full"
+                          >
+                            <img
+                              src={cover}
+                              alt={trip.destination}
+                              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-[#0D1D24]/70 via-transparent to-transparent" />
+                          </Link>
+
+                          <span className="eyebrow-label pointer-events-none absolute bottom-3 left-4 inline-flex items-center gap-1.5 text-[10px] text-[#F4F0E7]">
                             <MapPin className="h-3 w-3 text-[#D8A878]" />
                             <span>{trip.destination}</span>
                           </span>
-                        </Link>
+
+                          {isHost && (
+                            <div className="absolute top-3 right-3 z-10">
+                              <DeleteTripButton
+                                tripId={trip.id}
+                                tripTitle={trip.title}
+                              />
+                            </div>
+                          )}
+                        </div>
 
                         <div className="flex flex-1 flex-col justify-between p-6">
                           <div>
@@ -274,27 +287,42 @@ export default async function MyTripsHistoryPage() {
                       trip.trip_date,
                       trip.timezone
                     );
+                    const isHost =
+                      trip.memberRole === "owner" ||
+                      trip.created_by === user.id;
 
                     return (
                       <article
                         key={trip.id}
                         className="surface-paper group flex flex-col overflow-hidden rounded-[3px] transition-all duration-300 hover:-translate-y-0.5"
                       >
-                        <Link
-                          href={`/trip/${trip.id}`}
-                          className="relative block aspect-[16/10] w-full overflow-hidden bg-[#142B35]"
-                        >
-                          <img
-                            src={cover}
-                            alt={trip.destination}
-                            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-[#0D1D24]/70 via-transparent to-transparent" />
-                          <span className="eyebrow-label absolute bottom-3 left-4 inline-flex items-center gap-1.5 text-[10px] text-[#F4F0E7]">
+                        <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#142B35]">
+                          <Link
+                            href={`/trip/${trip.id}`}
+                            className="block h-full w-full"
+                          >
+                            <img
+                              src={cover}
+                              alt={trip.destination}
+                              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-[#0D1D24]/70 via-transparent to-transparent" />
+                          </Link>
+
+                          <span className="eyebrow-label pointer-events-none absolute bottom-3 left-4 inline-flex items-center gap-1.5 text-[10px] text-[#F4F0E7]">
                             <MapPin className="h-3 w-3 text-[#D8A878]" />
                             <span>{trip.destination}</span>
                           </span>
-                        </Link>
+
+                          {isHost && (
+                            <div className="absolute top-3 right-3 z-10">
+                              <DeleteTripButton
+                                tripId={trip.id}
+                                tripTitle={trip.title}
+                              />
+                            </div>
+                          )}
+                        </div>
 
                         <div className="flex flex-1 flex-col justify-between p-6">
                           <div>

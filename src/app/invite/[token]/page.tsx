@@ -28,7 +28,7 @@ export default async function InviteJoinPage({ params }: InvitePageProps) {
 
   const { data: trip, error: tripError } = await supabase
     .from("trips")
-    .select("id, title, destination, invite_enabled, created_by")
+    .select("id, title, destination, invite_token, invite_enabled, created_by")
     .eq("invite_token", token)
     .maybeSingle();
 
