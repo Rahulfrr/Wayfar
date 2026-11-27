@@ -17,7 +17,7 @@ function resolveSafeNextPath(rawNext: FormDataEntryValue | null): string {
   ) {
     return candidate;
   }
-  return "/";
+  return "/create";
 }
 
 export async function signInAction(
@@ -57,11 +57,19 @@ export async function signUpAction(
   _prevState: AuthActionState,
   formData: FormData
 ): Promise<AuthActionState> {
+  const name = String(formData.get("name") ?? "").trim();
   const email = String(formData.get("email") ?? "")
     .trim()
     .toLowerCase();
   const password = String(formData.get("password") ?? "");
   const nextPath = resolveSafeNextPath(formData.get("next"));
+
+  if (!name) {
+    return {
+      status: "error",
+      message: "Enter your name so your trip countdowns and invites show it.",
+    };
+  }
 
   if (!email || !password) {
     return {
@@ -81,6 +89,12 @@ export async function signUpAction(
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
+    options: {
+      data: {
+        display_name: name,
+        full_name: name,
+      },
+    },
   });
 
   if (error) {

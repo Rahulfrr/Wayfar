@@ -74,9 +74,15 @@ export function AuthForm({
               : "bg-[#F4F0E7] text-[#43565E] hover:text-[#142B35]"
           }`}
         >
-          Sign up
+          Create account
         </button>
       </div>
+
+      <p className="mb-5 text-xs text-[#43565E]">
+        {mode === "signin"
+          ? "Sign in with your existing WAYFAR email and password."
+          : "New to WAYFAR? Enter your name, email, and password to register."}
+      </p>
 
       {activeState.status !== "idle" && activeState.message && (
         <div
@@ -96,6 +102,26 @@ export function AuthForm({
         className="space-y-4"
       >
         <input type="hidden" name="next" value={resolvedNext} />
+
+        {mode === "signup" && (
+          <div>
+            <label
+              htmlFor="auth-name"
+              className="block text-xs font-medium text-[#142B35]"
+            >
+              Your name
+            </label>
+            <input
+              id="auth-name"
+              name="name"
+              type="text"
+              required
+              autoComplete="name"
+              placeholder="Aarav Sharma"
+              className="mt-1.5 w-full rounded-[3px] border border-[#142B35]/18 bg-[#FAF8F4] px-4 py-2.5 text-sm text-[#142B35] focus:border-[#142B35] focus:outline-none"
+            />
+          </div>
+        )}
 
         <div>
           <label
