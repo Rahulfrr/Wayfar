@@ -80,28 +80,36 @@ export function AuthForm({
 
       <p className="mb-5 text-xs text-[#43565E]">
         {mode === "signin"
-          ? "Sign in with your existing WAYFAR email and password."
-          : "New to WAYFAR? Create your account below, then confirm your email before signing in."}
+          ? "Sign in with your WAYFAR email and password."
+          : "New to WAYFAR? Create your account below and sign in right away."}
       </p>
 
       {mode === "signup" && (
         <div className="mb-5 rounded-[3px] border border-[#142B35]/15 bg-[#FAF8F4] p-4 text-xs text-[#142B35]">
           <p className="eyebrow-label text-[10px] text-[#7C9685]">
-            How Account Activation Works
+            How Getting Started Works
           </p>
           <ol className="mt-2.5 list-decimal space-y-1.5 pl-4 leading-relaxed text-[#43565E]">
             <li>
-              Enter your <strong className="font-medium text-[#142B35]">name</strong>,{" "}
+              Enter your{" "}
+              <strong className="font-medium text-[#142B35]">name</strong>,{" "}
               <strong className="font-medium text-[#142B35]">email</strong>, and{" "}
-              <strong className="font-medium text-[#142B35]">password</strong>, then click{" "}
-              <strong className="font-medium text-[#142B35]">Create account</strong>.
+              <strong className="font-medium text-[#142B35]">password</strong>,
+              then click{" "}
+              <strong className="font-medium text-[#142B35]">
+                Create account
+              </strong>
+              .
             </li>
             <li>
-              Open the confirmation email in your inbox (or spam folder) and click the confirmation link.
+              Your account is ready immediately—no email confirmation step is
+              needed.
             </li>
             <li>
-              Even if the link opens the home page, come back to{" "}
-              <strong className="font-medium text-[#142B35]">Sign in</strong> and log in with the same email and password.
+              Switch to{" "}
+              <strong className="font-medium text-[#142B35]">Sign in</strong> and
+              log in with your email and password to continue to your trip or
+              create one.
             </li>
           </ol>
         </div>
@@ -120,7 +128,7 @@ export function AuthForm({
           {mode === "signup" && activeState.status === "success" && (
             <div className="mt-3 flex items-center justify-between border-t border-[#142B35]/10 pt-2.5">
               <span className="text-[11px] text-[#43565E]">
-                Already clicked the email link?
+                Ready to enter your account?
               </span>
               <button
                 type="button"

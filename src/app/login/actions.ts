@@ -111,6 +111,6 @@ export async function signUpAction(
   return {
     status: "success",
     message:
-      "Check your inbox for a confirmation link to activate your WAYFAR account, then sign in.",
+      "Your WAYFAR account is created. Switch to Sign in and log in with your email and password.",
   };
 }
