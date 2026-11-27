@@ -7,12 +7,11 @@ interface InvitePageProps {
   params: Promise<{ token: string }>;
 }
 
-const TOKEN_REGEX = /^[a-zA-Z0-9_-]{8,128}$/;
-
 export default async function InviteJoinPage({ params }: InvitePageProps) {
-  const { token } = await params;
+  const { token: rawToken } = await params;
+  const token = decodeURIComponent(rawToken ?? "").trim();
 
-  if (!TOKEN_REGEX.test(token)) {
+  if (!token) {
     notFound();
   }
 
@@ -31,7 +30,7 @@ export default async function InviteJoinPage({ params }: InvitePageProps) {
     .from("trips")
     .select("id, title, destination, invite_enabled, created_by")
     .eq("invite_token", token)
-    .single();
+    .maybeSingle();
 
   if (tripError || !trip) {
     notFound();
