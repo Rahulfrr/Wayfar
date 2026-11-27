@@ -187,11 +187,11 @@ export function TripCountdownStage({
             </Link>
 
             <Link
-              href="/create"
-              className="hidden items-center gap-1.5 text-xs text-[#F4F0E7]/75 transition-colors hover:text-[#F4F0E7] sm:inline-flex"
+              href="/trips"
+              className="inline-flex items-center gap-1.5 text-xs text-[#F4F0E7]/80 transition-colors hover:text-[#F4F0E7]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Create trip</span>
+              <span>My trips</span>
             </Link>
           </div>
 

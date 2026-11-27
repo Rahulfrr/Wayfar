@@ -51,7 +51,7 @@ export default function LoginPage() {
       }
 
       setInfoMessage(
-        "Account created. Check your inbox to confirm your email—or disable 'Confirm email' in Supabase Auth > Providers > Email for instant local testing."
+        "Account created. Check your inbox to confirm your email also don't worry when you click the confirmation mail there is no landing page for it"
       );
       return;
     }
