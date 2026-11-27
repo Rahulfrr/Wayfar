@@ -81,19 +81,56 @@ export function AuthForm({
       <p className="mb-5 text-xs text-[#43565E]">
         {mode === "signin"
           ? "Sign in with your existing WAYFAR email and password."
-          : "New to WAYFAR? Enter your name, email, and password to register."}
+          : "New to WAYFAR? Create your account below, then confirm your email before signing in."}
       </p>
+
+      {mode === "signup" && (
+        <div className="mb-5 rounded-[3px] border border-[#142B35]/15 bg-[#FAF8F4] p-4 text-xs text-[#142B35]">
+          <p className="eyebrow-label text-[10px] text-[#7C9685]">
+            How Account Activation Works
+          </p>
+          <ol className="mt-2.5 list-decimal space-y-1.5 pl-4 leading-relaxed text-[#43565E]">
+            <li>
+              Enter your <strong className="font-medium text-[#142B35]">name</strong>,{" "}
+              <strong className="font-medium text-[#142B35]">email</strong>, and{" "}
+              <strong className="font-medium text-[#142B35]">password</strong>, then click{" "}
+              <strong className="font-medium text-[#142B35]">Create account</strong>.
+            </li>
+            <li>
+              Open the confirmation email in your inbox (or spam folder) and click the confirmation link.
+            </li>
+            <li>
+              Even if the link opens the home page, come back to{" "}
+              <strong className="font-medium text-[#142B35]">Sign in</strong> and log in with the same email and password.
+            </li>
+          </ol>
+        </div>
+      )}
 
       {activeState.status !== "idle" && activeState.message && (
         <div
           role="alert"
-          className={`mb-5 rounded-[3px] p-3.5 text-xs ${
+          className={`mb-5 rounded-[3px] p-4 text-xs ${
             activeState.status === "error"
               ? "border border-[#B84A39]/35 bg-[#B84A39]/10 text-[#7A271A]"
-              : "border border-[#7C9685]/35 bg-[#7C9685]/15 text-[#142B35]"
+              : "border border-[#7C9685]/45 bg-[#7C9685]/15 text-[#142B35]"
           }`}
         >
-          {activeState.message}
+          <p className="leading-relaxed">{activeState.message}</p>
+          {mode === "signup" && activeState.status === "success" && (
+            <div className="mt-3 flex items-center justify-between border-t border-[#142B35]/10 pt-2.5">
+              <span className="text-[11px] text-[#43565E]">
+                Already clicked the email link?
+              </span>
+              <button
+                type="button"
+                onClick={() => setMode("signin")}
+                className="font-medium text-[#142B35] underline underline-offset-2 hover:text-[#1E3D4B]"
+              >
+                Switch to Sign in
+              </button>
+            </div>
+          )}
         </div>
       )}
 
