@@ -42,7 +42,6 @@ export default async function MyTripsHistoryPage() {
     redirect("/login?next=/trips");
   }
 
-  // Fetch all trips the current user belongs to (RLS enforces membership)
   const { data: memberships } = await supabase
     .from("trip_members")
     .select(
@@ -57,6 +56,7 @@ export default async function MyTripsHistoryPage() {
         timezone,
         description,
         cover_image_path,
+        created_by,
         created_at
       )
     `
@@ -72,6 +72,7 @@ export default async function MyTripsHistoryPage() {
     timezone: string | null;
     description: string | null;
     cover_image_path: string | null;
+    created_by: string;
     created_at: string;
   };
 
@@ -123,11 +124,10 @@ export default async function MyTripsHistoryPage() {
           <div className="mt-8">
             <p className="eyebrow-label text-[#D8A878]">Your Travel Archive</p>
             <h1 className="mt-2 font-serif text-4xl text-[#F4F0E7] sm:text-5xl">
-              Your Countdown Trips
+              My Trips
             </h1>
             <p className="mt-2 max-w-xl text-sm text-[#F4F0E7]/75">
-              Every upcoming countdown and past journey you&apos;ve created or
-              joined.
+              Trips you created as host and trips you joined via invitation.
             </p>
           </div>
         </div>
@@ -138,14 +138,17 @@ export default async function MyTripsHistoryPage() {
           <div className="surface-paper rounded-[3px] px-6 py-20 text-center sm:px-12">
             <Compass className="mx-auto h-8 w-8 text-[#D8A878]" />
             <h2 className="mt-4 font-serif text-2xl text-[#142B35] sm:text-3xl">
-              No trips in your history yet.
+              No trips in your list yet.
             </h2>
             <p className="mx-auto mt-2.5 max-w-md text-sm leading-relaxed text-[#43565E]">
-              Create your first shared trip countdown or join one through a
-              friend&apos;s invitation link.
+              Create a new trip countdown or open an invitation link from a
+              friend while signed in to your account.
             </p>
             <div className="mt-7">
-              <Link href="/create" className="btn-base btn-primary px-6 py-3 text-sm">
+              <Link
+                href="/create"
+                className="btn-base btn-primary px-6 py-3 text-sm"
+              >
                 <Plus className="h-4 w-4 text-[#D8A878]" />
                 <span>Create your first trip</span>
               </Link>
@@ -153,7 +156,6 @@ export default async function MyTripsHistoryPage() {
           </div>
         ) : (
           <div className="space-y-14">
-            {/* Upcoming Countdowns */}
             {upcomingTrips.length > 0 && (
               <section>
                 <div className="mb-6 flex items-baseline justify-between">
@@ -175,6 +177,9 @@ export default async function MyTripsHistoryPage() {
                       trip.trip_date,
                       trip.timezone
                     );
+                    const isHost =
+                      trip.memberRole === "owner" ||
+                      trip.created_by === user.id;
 
                     return (
                       <article
@@ -205,7 +210,7 @@ export default async function MyTripsHistoryPage() {
                                 <span>{schedule.formattedDate}</span>
                               </span>
                               <span className="eyebrow-label text-[10px] text-[#43565E]">
-                                {trip.memberRole === "owner" ? "Host" : "Guest"}
+                                {isHost ? "Host" : "Invited"}
                               </span>
                             </div>
 
@@ -250,7 +255,6 @@ export default async function MyTripsHistoryPage() {
               </section>
             )}
 
-            {/* Past / Arrived Journeys */}
             {pastTrips.length > 0 && (
               <section>
                 <div className="mb-6">
