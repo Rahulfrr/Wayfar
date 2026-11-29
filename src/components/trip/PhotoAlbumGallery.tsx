@@ -5,8 +5,10 @@ import { motion, AnimatePresence } from "motion/react";
 import {
   AlertCircle,
   Camera,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Download,
   ImagePlus,
   Loader2,
   Trash2,
@@ -18,6 +20,7 @@ import {
   prepareAndCompressPhoto,
   validateRawImageFile,
 } from "@/lib/photo-upload";
+import { downloadSelectedPhotos } from "@/lib/download-album-photos";
 import {
   createPhotoMetadataAction,
   deleteTripPhotoAction,
@@ -50,6 +53,26 @@ function formatPhotoDate(iso: string): string {
     day: "numeric",
     year: "numeric",
   }).format(parsed);
+}
+
+function buildDownloadFilename(
+  photo: PhotoRecordWithUrl,
+  index: number
+): string {
+  const extMatch = photo.storage_path.match(/\.(jpe?g|png|webp|gif)$/i);
+  const ext = extMatch ? extMatch[1].toLowerCase() : "jpg";
+  if (photo.caption && photo.caption.trim()) {
+    const slug = photo.caption
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 36);
+    if (slug) {
+      return `${slug}-${index + 1}.${ext}`;
+    }
+  }
+  return `wayfar-${index + 1}.${ext}`;
 }
 
 function uploadBlobWithProgress(params: {
@@ -135,6 +158,15 @@ export function PhotoAlbumGallery({
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [lightboxIndex, setLightboxIndex] = React.useState<number | null>(null);
 
+  const [selectionMode, setSelectionMode] = React.useState(false);
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(
+    () => new Set()
+  );
+  const [isDownloading, setIsDownloading] = React.useState(false);
+  const [downloadProgressText, setDownloadProgressText] = React.useState<
+    string | null
+  >(null);
+
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   React.useEffect(() => {
@@ -188,6 +220,104 @@ export function PhotoAlbumGallery({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [lightboxIndex, photos.length]);
+
+  function toggleSelectionMode() {
+    setSelectionMode((prev) => {
+      const next = !prev;
+      if (!next) {
+        setSelectedIds(new Set());
+        setDownloadProgressText(null);
+      }
+      return next;
+    });
+  }
+
+  function togglePhotoSelection(photoId: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(photoId)) {
+        next.delete(photoId);
+      } else {
+        next.add(photoId);
+      }
+      return next;
+    });
+  }
+
+  function selectAllPhotos() {
+    setSelectedIds(new Set(photos.map((p) => p.id)));
+  }
+
+  function clearSelection() {
+    setSelectedIds(new Set());
+  }
+
+  async function handleDownloadPhotos(targetPhotos: PhotoRecordWithUrl[]) {
+    if (targetPhotos.length === 0 || isDownloading) return;
+
+    setBannerError(null);
+    setIsDownloading(true);
+    setDownloadProgressText(`Preparing 0 of ${targetPhotos.length}...`);
+
+    let itemsToDownload = targetPhotos.filter(
+      (p): p is PhotoRecordWithUrl & { signed_url: string } =>
+        Boolean(p.signed_url)
+    );
+
+    if (itemsToDownload.length < targetPhotos.length) {
+      const refreshed = await refreshSignedUrlsAction(
+        tripId,
+        targetPhotos.map((p) => p.storage_path)
+      );
+      if (refreshed.ok) {
+        setPhotos((prev) =>
+          prev.map((photo) =>
+            refreshed.urls[photo.storage_path]
+              ? { ...photo, signed_url: refreshed.urls[photo.storage_path] }
+              : photo
+          )
+        );
+        itemsToDownload = targetPhotos
+          .map((photo) => ({
+            ...photo,
+            signed_url: refreshed.urls[photo.storage_path] ?? photo.signed_url,
+          }))
+          .filter(
+            (p): p is PhotoRecordWithUrl & { signed_url: string } =>
+              Boolean(p.signed_url)
+          );
+      }
+    }
+
+    if (itemsToDownload.length === 0) {
+      setIsDownloading(false);
+      setDownloadProgressText(null);
+      setBannerError(
+        "Photo download links could not be loaded right now. Try refreshing the page."
+      );
+      return;
+    }
+
+    const { failedCount } = await downloadSelectedPhotos(
+      itemsToDownload.map((photo, idx) => ({
+        id: photo.id,
+        url: photo.signed_url,
+        filename: buildDownloadFilename(photo, idx),
+      })),
+      (done, total) => {
+        setDownloadProgressText(`Downloading ${done} of ${total}...`);
+      }
+    );
+
+    setIsDownloading(false);
+    setDownloadProgressText(null);
+
+    if (failedCount > 0) {
+      setBannerError(
+        `${failedCount} photo${failedCount === 1 ? "" : "s"} could not be downloaded automatically. Try refreshing the page and downloading again.`
+      );
+    }
+  }
 
   function updateQueueRow(id: string, patch: Partial<UploadQueueRow>) {
     setQueue((prev) =>
@@ -319,6 +449,13 @@ export function PhotoAlbumGallery({
       return;
     }
 
+    setSelectedIds((prev) => {
+      if (!prev.has(photo.id)) return prev;
+      const next = new Set(prev);
+      next.delete(photo.id);
+      return next;
+    });
+
     setPhotos((prev) => {
       const next = prev.filter((p) => p.id !== photo.id);
       if (lightboxIndex !== null) {
@@ -336,6 +473,8 @@ export function PhotoAlbumGallery({
     lightboxIndex !== null && photos[lightboxIndex]
       ? photos[lightboxIndex]
       : null;
+
+  const selectedPhotos = photos.filter((p) => selectedIds.has(p.id));
 
   return (
     <div className="mx-auto max-w-7xl px-5 pb-24 pt-12 sm:px-8 md:px-12 md:pb-32">
@@ -468,81 +607,173 @@ export function PhotoAlbumGallery({
           </div>
         </div>
       ) : (
-        <div className="mt-12 columns-1 gap-7 space-y-7 sm:columns-2 lg:columns-3">
-          {photos.map((photo, index) => {
-            const canDelete =
-              photo.uploaded_by_member_id === currentMemberId || isTripCreator;
-            const isDeleting = deletingId === photo.id;
-
-            return (
-              <motion.article
-                key={photo.id}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
-                className="surface-elevated group break-inside-avoid overflow-hidden rounded-[3px] p-3.5 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl"
+        <>
+          <div className="mt-10 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={toggleSelectionMode}
+                className={`inline-flex items-center gap-1.5 rounded-[3px] border px-3.5 py-2 text-xs font-medium transition-colors ${
+                  selectionMode
+                    ? "border-[#142B35] bg-[#142B35] text-[#F4F0E7]"
+                    : "border-[#142B35]/20 bg-[#FAF8F4] text-[#142B35] hover:border-[#142B35]"
+                }`}
               >
+                <Check className="h-3.5 w-3.5" />
+                <span>{selectionMode ? "Done selecting" : "Select photos"}</span>
+              </button>
+
+              {selectionMode && (
+                <>
+                  <button
+                    type="button"
+                    onClick={selectAllPhotos}
+                    className="rounded-[3px] border border-[#142B35]/15 bg-[#FAF8F4] px-3 py-2 text-xs text-[#43565E] hover:text-[#142B35]"
+                  >
+                    Select all ({photos.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearSelection}
+                    disabled={selectedIds.size === 0}
+                    className="rounded-[3px] border border-[#142B35]/15 bg-[#FAF8F4] px-3 py-2 text-xs text-[#43565E] hover:text-[#142B35] disabled:opacity-45"
+                  >
+                    Clear
+                  </button>
+                </>
+              )}
+            </div>
+
+            {selectionMode && (
+              <div className="flex items-center gap-3">
+                {downloadProgressText && (
+                  <span className="text-xs text-[#43565E]">
+                    {downloadProgressText}
+                  </span>
+                )}
                 <button
                   type="button"
-                  onClick={() => setLightboxIndex(index)}
-                  className="relative block w-full overflow-hidden rounded-[2px] bg-[#E6E0D3] text-left focus:outline-none focus:ring-2 focus:ring-[#D8A878]"
+                  disabled={selectedPhotos.length === 0 || isDownloading}
+                  onClick={() => handleDownloadPhotos(selectedPhotos)}
+                  className="inline-flex items-center gap-1.5 rounded-[3px] bg-[#142B35] px-4 py-2 text-xs font-medium text-[#F4F0E7] transition-colors hover:bg-[#1E3D4B] disabled:opacity-45"
                 >
-                  {photo.signed_url ? (
-                    <>
-                      <img
-                        src={photo.signed_url}
-                        alt={photo.caption || `Photo from ${destination}`}
-                        loading="lazy"
-                        className="h-auto w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.035]"
-                      />
-                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0D1D24]/35 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
-                    </>
+                  {isDownloading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#D8A878]" />
                   ) : (
-                    <div className="flex aspect-[4/3] w-full items-center justify-center text-xs text-[#6C7D84]">
-                      Private image unavailable
-                    </div>
+                    <Download className="h-3.5 w-3.5 text-[#D8A878]" />
                   )}
+                  <span>
+                    Download {selectedPhotos.length > 0 ? `(${selectedPhotos.length})` : ""}
+                  </span>
                 </button>
+              </div>
+            )}
+          </div>
 
-                <div className="px-1 pt-3.5 pb-1">
-                  {photo.caption && (
-                    <p className="font-serif text-lg leading-snug text-[#142B35]">
-                      {photo.caption}
-                    </p>
-                  )}
+          <div className="mt-6 columns-1 gap-7 space-y-7 sm:columns-2 lg:columns-3">
+            {photos.map((photo, index) => {
+              const canDelete =
+                photo.uploaded_by_member_id === currentMemberId ||
+                isTripCreator;
+              const isDeleting = deletingId === photo.id;
+              const isSelected = selectedIds.has(photo.id);
 
-                  <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-[#6C7D84]">
-                    <div className="min-w-0">
-                      <span className="font-medium text-[#43565E]">
-                        {photo.uploader_name}
+              return (
+                <motion.article
+                  key={photo.id}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: 0.38,
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                  className={`surface-elevated group break-inside-avoid overflow-hidden rounded-[3px] p-3.5 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl ${
+                    selectionMode && isSelected
+                      ? "ring-2 ring-[#142B35]"
+                      : ""
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectionMode) {
+                        togglePhotoSelection(photo.id);
+                      } else {
+                        setLightboxIndex(index);
+                      }
+                    }}
+                    className="relative block w-full overflow-hidden rounded-[2px] bg-[#E6E0D3] text-left focus:outline-none focus:ring-2 focus:ring-[#D8A878]"
+                  >
+                    {photo.signed_url ? (
+                      <>
+                        <img
+                          src={photo.signed_url}
+                          alt={photo.caption || `Photo from ${destination}`}
+                          loading="lazy"
+                          className="h-auto w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.035]"
+                        />
+                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0D1D24]/35 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+                      </>
+                    ) : (
+                      <div className="flex aspect-[4/3] w-full items-center justify-center text-xs text-[#6C7D84]">
+                        Private image unavailable
+                      </div>
+                    )}
+
+                    {selectionMode && (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute top-2.5 right-2.5 flex h-6 w-6 items-center justify-center rounded-full border transition-colors ${
+                          isSelected
+                            ? "border-[#142B35] bg-[#142B35] text-[#F4F0E7]"
+                            : "border-[#F4F0E7] bg-[#0D1D24]/55 text-transparent"
+                        }`}
+                      >
+                        <Check className="h-3.5 w-3.5" />
                       </span>
-                      {formatPhotoDate(photo.created_at) && (
-                        <span> · {formatPhotoDate(photo.created_at)}</span>
+                    )}
+                  </button>
+
+                  <div className="px-1 pt-3.5 pb-1">
+                    {photo.caption && (
+                      <p className="font-serif text-lg leading-snug text-[#142B35]">
+                        {photo.caption}
+                      </p>
+                    )}
+
+                    <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-[#6C7D84]">
+                      <div className="min-w-0">
+                        <span className="font-medium text-[#43565E]">
+                          {photo.uploader_name}
+                        </span>
+                        {formatPhotoDate(photo.created_at) && (
+                          <span> · {formatPhotoDate(photo.created_at)}</span>
+                        )}
+                      </div>
+
+                      {canDelete && (
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={() => handleDeletePhoto(photo)}
+                          aria-label="Delete photo"
+                          className="inline-flex items-center gap-1 rounded-[2px] px-2 py-1 text-xs text-[#6C7D84] transition-colors hover:bg-[#B84A39]/10 hover:text-[#B84A39] disabled:opacity-50"
+                        >
+                          {isDeleting ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                          <span>Delete</span>
+                        </button>
                       )}
                     </div>
-
-                    {canDelete && (
-                      <button
-                        type="button"
-                        disabled={isDeleting}
-                        onClick={() => handleDeletePhoto(photo)}
-                        aria-label="Delete photo"
-                        className="inline-flex items-center gap-1 rounded-[2px] px-2 py-1 text-xs text-[#6C7D84] transition-colors hover:bg-[#B84A39]/10 hover:text-[#B84A39] disabled:opacity-50"
-                      >
-                        {isDeleting ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-3.5 w-3.5" />
-                        )}
-                        <span>Delete</span>
-                      </button>
-                    )}
                   </div>
-                </div>
-              </motion.article>
-            );
-          })}
-        </div>
+                </motion.article>
+              );
+            })}
+          </div>
+        </>
       )}
 
       {/* Full-Screen Lightbox */}
@@ -626,17 +857,33 @@ export function PhotoAlbumGallery({
                 </p>
               </div>
 
-              {(activePhoto.uploaded_by_member_id === currentMemberId ||
-                isTripCreator) && (
+              <div className="flex items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => handleDeletePhoto(activePhoto)}
-                  className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#F4F0E7]/20 px-3 py-2 text-xs text-[#F4F0E7]/85 hover:border-[#B84A39] hover:text-[#F4F0E7]"
+                  disabled={isDownloading}
+                  onClick={() => handleDownloadPhotos([activePhoto])}
+                  className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#F4F0E7]/20 px-3 py-2 text-xs text-[#F4F0E7]/90 hover:border-[#D8A878]"
                 >
-                  <Trash2 className="h-3.5 w-3.5 text-[#D8A878]" />
-                  <span>Delete photo</span>
+                  {isDownloading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#D8A878]" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5 text-[#D8A878]" />
+                  )}
+                  <span>Download</span>
                 </button>
-              )}
+
+                {(activePhoto.uploaded_by_member_id === currentMemberId ||
+                  isTripCreator) && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeletePhoto(activePhoto)}
+                    className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#F4F0E7]/20 px-3 py-2 text-xs text-[#F4F0E7]/85 hover:border-[#B84A39] hover:text-[#F4F0E7]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-[#D8A878]" />
+                    <span>Delete photo</span>
+                  </button>
+                )}
+              </div>
             </div>
           </motion.div>
         )}
