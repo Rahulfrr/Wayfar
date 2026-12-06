@@ -178,9 +178,7 @@ export default async function MyTripsHistoryPage() {
                       trip.trip_date,
                       trip.timezone
                     );
-                    const isHost =
-                      trip.memberRole === "owner" ||
-                      trip.created_by === user.id;
+                    const isCreator = trip.created_by === user.id;
 
                     return (
                       <article
@@ -205,14 +203,13 @@ export default async function MyTripsHistoryPage() {
                             <span>{trip.destination}</span>
                           </span>
 
-                          {isHost && (
-                            <div className="absolute top-3 right-3 z-10">
-                              <DeleteTripButton
-                                tripId={trip.id}
-                                tripTitle={trip.title}
-                              />
-                            </div>
-                          )}
+                          <div className="absolute top-3 right-3 z-10">
+                            <DeleteTripButton
+                              tripId={trip.id}
+                              tripTitle={trip.title}
+                              mode={isCreator ? "delete" : "leave"}
+                            />
+                          </div>
                         </div>
 
                         <div className="flex flex-1 flex-col justify-between p-6">
@@ -223,7 +220,7 @@ export default async function MyTripsHistoryPage() {
                                 <span>{schedule.formattedDate}</span>
                               </span>
                               <span className="eyebrow-label text-[10px] text-[#43565E]">
-                                {isHost ? "Host" : "Invited"}
+                                {isCreator ? "Creator" : "Invited"}
                               </span>
                             </div>
 
@@ -287,9 +284,7 @@ export default async function MyTripsHistoryPage() {
                       trip.trip_date,
                       trip.timezone
                     );
-                    const isHost =
-                      trip.memberRole === "owner" ||
-                      trip.created_by === user.id;
+                    const isCreator = trip.created_by === user.id;
 
                     return (
                       <article
@@ -314,14 +309,13 @@ export default async function MyTripsHistoryPage() {
                             <span>{trip.destination}</span>
                           </span>
 
-                          {isHost && (
-                            <div className="absolute top-3 right-3 z-10">
-                              <DeleteTripButton
-                                tripId={trip.id}
-                                tripTitle={trip.title}
-                              />
-                            </div>
-                          )}
+                          <div className="absolute top-3 right-3 z-10">
+                            <DeleteTripButton
+                              tripId={trip.id}
+                              tripTitle={trip.title}
+                              mode={isCreator ? "delete" : "leave"}
+                            />
+                          </div>
                         </div>
 
                         <div className="flex flex-1 flex-col justify-between p-6">

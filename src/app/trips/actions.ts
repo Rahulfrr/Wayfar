@@ -40,7 +40,7 @@ export async function deleteTripAction(
   if (trip.created_by !== user.id) {
     return {
       ok: false,
-      error: "Only the trip host can delete this trip.",
+      error: "Only the trip creator can delete this trip.",
     };
   }
 
@@ -55,5 +55,54 @@ export async function deleteTripAction(
   }
 
   revalidatePath("/trips");
+  return { ok: true };
+}
+
+export async function leaveTripAction(
+  tripId: string
+): Promise<DeleteTripResult> {
+  if (!UUID_REGEX.test(tripId)) {
+    return { ok: false, error: "Invalid trip ID." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { ok: false, error: "You must be signed in to leave a trip." };
+  }
+
+  const { data: trip, error: fetchError } = await supabase
+    .from("trips")
+    .select("id, created_by")
+    .eq("id", tripId)
+    .maybeSingle();
+
+  if (fetchError || !trip) {
+    return { ok: false, error: "Trip not found." };
+  }
+
+  if (trip.created_by === user.id) {
+    return {
+      ok: false,
+      error:
+        "Trip creators cannot leave their own trip. Delete the trip instead.",
+    };
+  }
+
+  const { error: leaveError } = await supabase
+    .from("trip_members")
+    .delete()
+    .eq("trip_id", tripId)
+    .eq("user_id", user.id);
+
+  if (leaveError) {
+    return { ok: false, error: "Could not leave trip right now." };
+  }
+
+  revalidatePath("/trips");
+  revalidatePath(`/trip/${tripId}`);
   return { ok: true };
 }
