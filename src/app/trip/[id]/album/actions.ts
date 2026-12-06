@@ -95,7 +95,9 @@ export async function createPhotoMetadataAction(params: {
       storage_path: cleanPath,
       caption: rawCaption || null,
     })
-    .select("id, trip_id, uploaded_by_member_id, storage_path, caption, created_at")
+    .select(
+      "id, trip_id, uploaded_by_member_id, storage_path, caption, created_at"
+    )
     .single();
 
   if (insertError || !inserted) {
@@ -136,7 +138,10 @@ export async function refreshSignedUrlsAction(
       storagePaths
         .map((p) => String(p).trim())
         .filter(
-          (p) => p.startsWith(prefix) && !p.includes("..") && STORAGE_KEY_PATTERN.test(p)
+          (p) =>
+            p.startsWith(prefix) &&
+            !p.includes("..") &&
+            STORAGE_KEY_PATTERN.test(p)
         )
     )
   ).slice(0, 60);
@@ -184,35 +189,31 @@ export async function deleteTripPhotoAction(
     .maybeSingle();
 
   if (fetchError || !photoRow) {
-    return { ok: false, message: "Photo not found in this trip album." };
+    return { ok: false, message: "Media item not found in this trip album." };
   }
 
-  const isUploader = photoRow.uploaded_by_member_id === auth.member.id;
-  const isCreator = auth.member.role === "owner";
-
-  if (!isUploader && !isCreator) {
+  // Only the member who uploaded the photo/video can delete it
+  if (photoRow.uploaded_by_member_id !== auth.member.id) {
     return {
       ok: false,
-      message:
-        "You can only delete your own photos unless you are the trip creator.",
+      message: "Only the person who uploaded this photo or video can delete it.",
     };
   }
 
-  // Delete metadata row (RLS enforces uploader or trip owner)
   const { error: deleteDbError } = await auth.supabase
     .from("photos")
     .delete()
     .eq("id", photoRow.id)
-    .eq("trip_id", tripId);
+    .eq("trip_id", tripId)
+    .eq("uploaded_by_member_id", auth.member.id);
 
   if (deleteDbError) {
     return {
       ok: false,
-      message: "Couldn't remove photo from the album. Please try again.",
+      message: "Couldn't remove this item from the album. Please try again.",
     };
   }
 
-  // Remove underlying private file from Supabase Storage
   await auth.supabase.storage
     .from("trip-photos")
     .remove([photoRow.storage_path]);
