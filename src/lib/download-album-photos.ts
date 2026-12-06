@@ -15,9 +15,9 @@ function inferFilename(photo: DownloadablePhoto, index: number): string {
       return lastSegment;
     }
   } catch {
-    // Fall back to a numbered filename if URL parsing fails
+    // Fall back to numbered filename if URL parsing fails
   }
-  return `wayfar-photo-${index + 1}.jpg`;
+  return `wayfar-media-${index + 1}.jpg`;
 }
 
 export async function downloadSelectedPhotos(

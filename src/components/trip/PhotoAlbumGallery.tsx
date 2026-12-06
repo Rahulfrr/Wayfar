@@ -4,19 +4,24 @@ import * as React from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   AlertCircle,
+  ArrowLeft,
   Camera,
   Check,
   ChevronLeft,
   ChevronRight,
   Download,
+  Film,
+  FolderOpen,
   ImagePlus,
   Loader2,
+  Play,
   Trash2,
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
 import {
+  isVideoStoragePath,
   prepareAndCompressPhoto,
   validateRawImageFile,
 } from "@/lib/photo-upload";
@@ -34,6 +39,15 @@ interface UploadQueueRow {
   progress: number;
   status: "preparing" | "uploading" | "saving" | "done" | "error";
   error?: string;
+}
+
+interface UploaderMiniAlbum {
+  memberId: string;
+  uploaderName: string;
+  items: PhotoRecordWithUrl[];
+  photoCount: number;
+  videoCount: number;
+  coverItem: PhotoRecordWithUrl | undefined;
 }
 
 interface PhotoAlbumGalleryProps {
@@ -59,7 +73,9 @@ function buildDownloadFilename(
   photo: PhotoRecordWithUrl,
   index: number
 ): string {
-  const extMatch = photo.storage_path.match(/\.(jpe?g|png|webp|gif)$/i);
+  const extMatch = photo.storage_path.match(
+    /\.(jpe?g|png|webp|gif|mp4|webm|mov)$/i
+  );
   const ext = extMatch ? extMatch[1].toLowerCase() : "jpg";
   if (photo.caption && photo.caption.trim()) {
     const slug = photo.caption
@@ -127,7 +143,7 @@ function uploadBlobWithProgress(params: {
         resolve({
           ok: false,
           errorMessage:
-            "Storage rejected the upload. Check membership and file rules.",
+            "Storage rejected the upload. Check bucket file size and MIME settings.",
         });
       }
     };
@@ -135,7 +151,7 @@ function uploadBlobWithProgress(params: {
     xhr.onerror = () => {
       resolve({
         ok: false,
-        errorMessage: "Network error while uploading photo.",
+        errorMessage: "Network error while uploading media.",
       });
     };
 
@@ -158,6 +174,9 @@ export function PhotoAlbumGallery({
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [lightboxIndex, setLightboxIndex] = React.useState<number | null>(null);
 
+  // null = mini-albums folder overview, "all" = all trip media, or memberId = specific uploader's mini-album
+  const [activeAlbumId, setActiveAlbumId] = React.useState<string | null>(null);
+
   const [selectionMode, setSelectionMode] = React.useState(false);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(
     () => new Set()
@@ -168,6 +187,55 @@ export function PhotoAlbumGallery({
   >(null);
 
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  // Build mini-albums grouped by uploader
+  const miniAlbums = React.useMemo<UploaderMiniAlbum[]>(() => {
+    const grouped = new Map<string, PhotoRecordWithUrl[]>();
+    for (const item of photos) {
+      const list = grouped.get(item.uploaded_by_member_id) ?? [];
+      list.push(item);
+      grouped.set(item.uploaded_by_member_id, list);
+    }
+
+    const albums: UploaderMiniAlbum[] = [];
+    for (const [memberId, items] of grouped.entries()) {
+      let videoCount = 0;
+      for (const item of items) {
+        if (isVideoStoragePath(item.storage_path)) {
+          videoCount += 1;
+        }
+      }
+      const photoCount = items.length - videoCount;
+      // Prefer a photo for the mini-album cover thumbnail if one exists
+      const coverItem =
+        items.find((i) => !isVideoStoragePath(i.storage_path) && i.signed_url) ??
+        items.find((i) => Boolean(i.signed_url)) ??
+        items[0];
+
+      albums.push({
+        memberId,
+        uploaderName: items[0]?.uploader_name ?? "Trip Member",
+        items,
+        photoCount,
+        videoCount,
+        coverItem,
+      });
+    }
+
+    return albums.sort((a, b) => b.items.length - a.items.length);
+  }, [photos]);
+
+  const visiblePhotos = React.useMemo(() => {
+    if (!activeAlbumId || activeAlbumId === "all") {
+      return photos;
+    }
+    return photos.filter((p) => p.uploaded_by_member_id === activeAlbumId);
+  }, [photos, activeAlbumId]);
+
+  const activeMiniAlbum = React.useMemo(() => {
+    if (!activeAlbumId || activeAlbumId === "all") return null;
+    return miniAlbums.find((a) => a.memberId === activeAlbumId) ?? null;
+  }, [miniAlbums, activeAlbumId]);
 
   React.useEffect(() => {
     const paths = photos.map((p) => p.storage_path);
@@ -206,20 +274,29 @@ export function PhotoAlbumGallery({
         setLightboxIndex(null);
       } else if (e.key === "ArrowRight") {
         setLightboxIndex((prev) =>
-          prev === null || photos.length === 0 ? null : (prev + 1) % photos.length
+          prev === null || visiblePhotos.length === 0
+            ? null
+            : (prev + 1) % visiblePhotos.length
         );
       } else if (e.key === "ArrowLeft") {
         setLightboxIndex((prev) =>
-          prev === null || photos.length === 0
+          prev === null || visiblePhotos.length === 0
             ? null
-            : (prev - 1 + photos.length) % photos.length
+            : (prev - 1 + visiblePhotos.length) % visiblePhotos.length
         );
       }
     }
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [lightboxIndex, photos.length]);
+  }, [lightboxIndex, visiblePhotos.length]);
+
+  function openAlbumView(albumId: string | null) {
+    setActiveAlbumId(albumId);
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+    setLightboxIndex(null);
+  }
 
   function toggleSelectionMode() {
     setSelectionMode((prev) => {
@@ -244,8 +321,8 @@ export function PhotoAlbumGallery({
     });
   }
 
-  function selectAllPhotos() {
-    setSelectedIds(new Set(photos.map((p) => p.id)));
+  function selectAllVisible() {
+    setSelectedIds(new Set(visiblePhotos.map((p) => p.id)));
   }
 
   function clearSelection() {
@@ -293,7 +370,7 @@ export function PhotoAlbumGallery({
       setIsDownloading(false);
       setDownloadProgressText(null);
       setBannerError(
-        "Photo download links could not be loaded right now. Try refreshing the page."
+        "Download links could not be loaded right now. Try refreshing the page."
       );
       return;
     }
@@ -314,7 +391,7 @@ export function PhotoAlbumGallery({
 
     if (failedCount > 0) {
       setBannerError(
-        `${failedCount} photo${failedCount === 1 ? "" : "s"} could not be downloaded automatically. Try refreshing the page and downloading again.`
+        `${failedCount} item${failedCount === 1 ? "" : "s"} could not be downloaded automatically. Try refreshing the page and downloading again.`
       );
     }
   }
@@ -413,7 +490,7 @@ export function PhotoAlbumGallery({
           await supabase.storage.from("trip-photos").remove([objectPath]);
           updateQueueRow(row.id, {
             status: "error",
-            error: metaResult.message ?? "Could not save photo metadata.",
+            error: metaResult.message ?? "Could not save media details.",
           });
           continue;
         }
@@ -427,7 +504,7 @@ export function PhotoAlbumGallery({
           error:
             err instanceof Error
               ? err.message
-              : "Could not process this image.",
+              : "Could not process this file.",
         });
       }
     }
@@ -445,7 +522,7 @@ export function PhotoAlbumGallery({
     setDeletingId(null);
 
     if (!result.ok) {
-      setBannerError(result.message ?? "Couldn't delete this photo.");
+      setBannerError(result.message ?? "Couldn't delete this item.");
       return;
     }
 
@@ -458,11 +535,16 @@ export function PhotoAlbumGallery({
 
     setPhotos((prev) => {
       const next = prev.filter((p) => p.id !== photo.id);
+      const nextVisible =
+        !activeAlbumId || activeAlbumId === "all"
+          ? next
+          : next.filter((p) => p.uploaded_by_member_id === activeAlbumId);
+
       if (lightboxIndex !== null) {
-        if (next.length === 0) {
+        if (nextVisible.length === 0) {
           setLightboxIndex(null);
-        } else if (lightboxIndex >= next.length) {
-          setLightboxIndex(next.length - 1);
+        } else if (lightboxIndex >= nextVisible.length) {
+          setLightboxIndex(nextVisible.length - 1);
         }
       }
       return next;
@@ -470,11 +552,15 @@ export function PhotoAlbumGallery({
   }
 
   const activePhoto =
-    lightboxIndex !== null && photos[lightboxIndex]
-      ? photos[lightboxIndex]
+    lightboxIndex !== null && visiblePhotos[lightboxIndex]
+      ? visiblePhotos[lightboxIndex]
       : null;
 
-  const selectedPhotos = photos.filter((p) => selectedIds.has(p.id));
+  const selectedPhotos = visiblePhotos.filter((p) => selectedIds.has(p.id));
+  const totalVideos = photos.filter((p) =>
+    isVideoStoragePath(p.storage_path)
+  ).length;
+  const totalPhotos = photos.length - totalVideos;
 
   return (
     <div className="mx-auto max-w-7xl px-5 pb-24 pt-12 sm:px-8 md:px-12 md:pb-32">
@@ -484,11 +570,12 @@ export function PhotoAlbumGallery({
           <div className="max-w-xl flex-1">
             <p className="eyebrow-label text-[#C89460]">Add to the Scrapbook</p>
             <h2 className="mt-1.5 font-serif text-2xl text-[#142B35] sm:text-3xl">
-              Share moments from {tripTitle}
+              Share photos &amp; videos from {tripTitle}
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[#43565E]">
-              Photos are automatically compressed and kept private for{" "}
-              {destination} travelers only.
+              Upload JPG, PNG, WebP photos or MP4, WebM, MOV clips. Everything
+              is organized automatically into your mini-album for{" "}
+              {destination} travelers.
             </p>
 
             <div className="mt-5">
@@ -514,11 +601,11 @@ export function PhotoAlbumGallery({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
               multiple
               onChange={handleFilesSelected}
               className="sr-only"
-              aria-label="Choose photos to upload"
+              aria-label="Choose photos or videos to upload"
             />
             <Button
               type="button"
@@ -528,7 +615,7 @@ export function PhotoAlbumGallery({
               className="w-full sm:w-auto"
             >
               <ImagePlus className="h-4 w-4 text-[#D8A878]" />
-              <span>Select photos</span>
+              <span>Upload photos &amp; videos</span>
             </Button>
           </div>
         </div>
@@ -578,7 +665,7 @@ export function PhotoAlbumGallery({
         )}
       </div>
 
-      {/* Scrapbook Masonry Gallery or Warm Empty State */}
+      {/* Empty State vs Mini-Albums Overview vs Opened Mini-Album */}
       {photos.length === 0 ? (
         <div className="surface-paper mt-12 rounded-[3px] px-6 py-20 text-center sm:px-12">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-[#142B35]/12 bg-[#F4F0E7]">
@@ -591,9 +678,9 @@ export function PhotoAlbumGallery({
             Your first memory belongs right here.
           </h3>
           <p className="mx-auto mt-2.5 max-w-md text-sm leading-relaxed text-[#43565E]">
-            Add pre-trip inspiration, train tickets, or favorite moments from{" "}
-            {destination}—every frame stays with your group after the trip
-            begins.
+            Add pre-trip inspiration, video clips, or favorite moments from{" "}
+            {destination}—each traveler gets their own mini-album inside the
+            trip scrapbook.
           </p>
           <div className="mt-7">
             <Button
@@ -602,13 +689,194 @@ export function PhotoAlbumGallery({
               onClick={() => fileInputRef.current?.click()}
             >
               <ImagePlus className="h-4 w-4" />
-              <span>Upload photos</span>
+              <span>Upload photos &amp; videos</span>
             </Button>
           </div>
         </div>
+      ) : activeAlbumId === null ? (
+        /* Mini-Albums Folder Grid Sorted by Uploader */
+        <section className="mt-12">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="eyebrow-label text-[#7C9685]">Mini-Albums</p>
+              <h3 className="mt-1 font-serif text-2xl text-[#142B35] sm:text-3xl">
+                Sorted by who uploaded
+              </h3>
+            </div>
+            <p className="text-xs text-[#6C7D84]">
+              {miniAlbums.length}{" "}
+              {miniAlbums.length === 1 ? "person" : "people"} · {totalPhotos}{" "}
+              {totalPhotos === 1 ? "photo" : "photos"}
+              {totalVideos > 0
+                ? `, ${totalVideos} ${totalVideos === 1 ? "video" : "videos"}`
+                : ""}
+            </p>
+          </div>
+
+          <div className="mt-7 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {/* All Trip Media Card */}
+            <button
+              type="button"
+              onClick={() => openAlbumView("all")}
+              className="surface-elevated group overflow-hidden rounded-[3px] p-3.5 text-left transition-all duration-300 hover:-translate-y-1 hover:shadow-xl focus:outline-none focus:ring-2 focus:ring-[#D8A878]"
+            >
+              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[2px] bg-[#142B35]">
+                {photos[0]?.signed_url &&
+                !isVideoStoragePath(photos[0].storage_path) ? (
+                  <img
+                    src={photos[0].signed_url}
+                    alt={`All media from ${tripTitle}`}
+                    className="h-full w-full object-cover opacity-80 transition-transform duration-500 group-hover:scale-105"
+                  />
+                ) : photos[0]?.signed_url ? (
+                  <video
+                    src={photos[0].signed_url}
+                    muted
+                    playsInline
+                    preload="metadata"
+                    className="h-full w-full object-cover opacity-80 transition-transform duration-500 group-hover:scale-105"
+                  />
+                ) : null}
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0D1D24]/80 via-[#0D1D24]/25 to-transparent" />
+                <span className="glass-pill absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium text-[#F4F0E7]">
+                  <FolderOpen className="h-3.5 w-3.5 text-[#D8A878]" />
+                  <span>Full Trip</span>
+                </span>
+              </div>
+
+              <div className="px-1 pt-3.5 pb-1">
+                <h4 className="font-serif text-xl text-[#142B35]">
+                  All Trip Media
+                </h4>
+                <p className="mt-1 text-xs text-[#6C7D84]">
+                  {totalPhotos} {totalPhotos === 1 ? "photo" : "photos"}
+                  {totalVideos > 0
+                    ? ` · ${totalVideos} ${totalVideos === 1 ? "video" : "videos"}`
+                    : ""}
+                </p>
+              </div>
+            </button>
+
+            {/* Individual Uploader Mini-Albums */}
+            {miniAlbums.map((album) => {
+              const coverIsVideo = album.coverItem
+                ? isVideoStoragePath(album.coverItem.storage_path)
+                : false;
+
+              return (
+                <button
+                  key={album.memberId}
+                  type="button"
+                  onClick={() => openAlbumView(album.memberId)}
+                  className="surface-elevated group overflow-hidden rounded-[3px] p-3.5 text-left transition-all duration-300 hover:-translate-y-1 hover:shadow-xl focus:outline-none focus:ring-2 focus:ring-[#D8A878]"
+                >
+                  <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[2px] bg-[#E6E0D3]">
+                    {album.coverItem?.signed_url ? (
+                      coverIsVideo ? (
+                        <video
+                          src={album.coverItem.signed_url}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        />
+                      ) : (
+                        <img
+                          src={album.coverItem.signed_url}
+                          alt={`Uploaded by ${album.uploaderName}`}
+                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        />
+                      )
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-xs text-[#6C7D84]">
+                        No preview available
+                      </div>
+                    )}
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0D1D24]/45 via-transparent to-transparent" />
+                    {album.memberId === currentMemberId && (
+                      <span className="glass-pill absolute top-3 left-3 rounded-full px-3 py-1 text-[11px] font-medium text-[#F4F0E7]">
+                        Your uploads
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="px-1 pt-3.5 pb-1">
+                    <h4 className="font-serif text-xl text-[#142B35]">
+                      {album.uploaderName}
+                    </h4>
+                    <p className="mt-1 text-xs text-[#6C7D84]">
+                      {album.photoCount}{" "}
+                      {album.photoCount === 1 ? "photo" : "photos"}
+                      {album.videoCount > 0
+                        ? ` · ${album.videoCount} ${album.videoCount === 1 ? "video" : "videos"}`
+                        : ""}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       ) : (
-        <>
-          <div className="mt-10 flex flex-wrap items-center justify-between gap-3">
+        /* Opened Mini-Album Media Grid */
+        <section className="mt-10">
+          {/* Mini-Album Header & Switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#142B35]/12 pb-5">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => openAlbumView(null)}
+                className="inline-flex items-center gap-1.5 rounded-[3px] border border-[#142B35]/20 bg-[#FAF8F4] px-3.5 py-2 text-xs font-medium text-[#142B35] transition-colors hover:border-[#142B35]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 text-[#C89460]" />
+                <span>All mini-albums</span>
+              </button>
+
+              <div>
+                <h3 className="font-serif text-2xl text-[#142B35]">
+                  {activeMiniAlbum
+                    ? `${activeMiniAlbum.uploaderName}'s Uploads`
+                    : "All Trip Media"}
+                </h3>
+                <p className="text-xs text-[#6C7D84]">
+                  {visiblePhotos.length}{" "}
+                  {visiblePhotos.length === 1 ? "item" : "items"}
+                </p>
+              </div>
+            </div>
+
+            {/* Quick Uploader Filter Pills */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openAlbumView("all")}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                  activeAlbumId === "all"
+                    ? "bg-[#142B35] text-[#F4F0E7]"
+                    : "border border-[#142B35]/15 bg-[#FAF8F4] text-[#43565E] hover:text-[#142B35]"
+                }`}
+              >
+                All ({photos.length})
+              </button>
+              {miniAlbums.map((album) => (
+                <button
+                  key={album.memberId}
+                  type="button"
+                  onClick={() => openAlbumView(album.memberId)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                    activeAlbumId === album.memberId
+                      ? "bg-[#142B35] text-[#F4F0E7]"
+                      : "border border-[#142B35]/15 bg-[#FAF8F4] text-[#43565E] hover:text-[#142B35]"
+                  }`}
+                >
+                  {album.uploaderName} ({album.items.length})
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Selection & Download Toolbar */}
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
@@ -620,17 +888,19 @@ export function PhotoAlbumGallery({
                 }`}
               >
                 <Check className="h-3.5 w-3.5" />
-                <span>{selectionMode ? "Done selecting" : "Select photos"}</span>
+                <span>
+                  {selectionMode ? "Done selecting" : "Select to download"}
+                </span>
               </button>
 
               {selectionMode && (
                 <>
                   <button
                     type="button"
-                    onClick={selectAllPhotos}
+                    onClick={selectAllVisible}
                     className="rounded-[3px] border border-[#142B35]/15 bg-[#FAF8F4] px-3 py-2 text-xs text-[#43565E] hover:text-[#142B35]"
                   >
-                    Select all ({photos.length})
+                    Select all ({visiblePhotos.length})
                   </button>
                   <button
                     type="button"
@@ -663,20 +933,25 @@ export function PhotoAlbumGallery({
                     <Download className="h-3.5 w-3.5 text-[#D8A878]" />
                   )}
                   <span>
-                    Download {selectedPhotos.length > 0 ? `(${selectedPhotos.length})` : ""}
+                    Download{" "}
+                    {selectedPhotos.length > 0
+                      ? `(${selectedPhotos.length})`
+                      : ""}
                   </span>
                 </button>
               </div>
             )}
           </div>
 
+          {/* Media Masonry Grid */}
           <div className="mt-6 columns-1 gap-7 space-y-7 sm:columns-2 lg:columns-3">
-            {photos.map((photo, index) => {
+            {visiblePhotos.map((photo, index) => {
               const canDelete =
                 photo.uploaded_by_member_id === currentMemberId ||
                 isTripCreator;
               const isDeleting = deletingId === photo.id;
               const isSelected = selectedIds.has(photo.id);
+              const isVideo = isVideoStoragePath(photo.storage_path);
 
               return (
                 <motion.article
@@ -705,18 +980,39 @@ export function PhotoAlbumGallery({
                     className="relative block w-full overflow-hidden rounded-[2px] bg-[#E6E0D3] text-left focus:outline-none focus:ring-2 focus:ring-[#D8A878]"
                   >
                     {photo.signed_url ? (
-                      <>
-                        <img
-                          src={photo.signed_url}
-                          alt={photo.caption || `Photo from ${destination}`}
-                          loading="lazy"
-                          className="h-auto w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.035]"
-                        />
-                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0D1D24]/35 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
-                      </>
+                      isVideo ? (
+                        <div className="relative">
+                          <video
+                            src={photo.signed_url}
+                            muted
+                            playsInline
+                            preload="metadata"
+                            className="h-auto w-full object-cover"
+                          />
+                          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0D1D24]/25">
+                            <span className="glass-pill flex h-11 w-11 items-center justify-center rounded-full text-[#F4F0E7]">
+                              <Play className="ml-0.5 h-5 w-5 fill-current" />
+                            </span>
+                          </div>
+                          <span className="glass-pill absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-medium text-[#F4F0E7]">
+                            <Film className="h-3 w-3 text-[#D8A878]" />
+                            <span>Video</span>
+                          </span>
+                        </div>
+                      ) : (
+                        <>
+                          <img
+                            src={photo.signed_url}
+                            alt={photo.caption || `Photo from ${destination}`}
+                            loading="lazy"
+                            className="h-auto w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.035]"
+                          />
+                          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0D1D24]/35 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+                        </>
+                      )
                     ) : (
                       <div className="flex aspect-[4/3] w-full items-center justify-center text-xs text-[#6C7D84]">
-                        Private image unavailable
+                        Private media unavailable
                       </div>
                     )}
 
@@ -756,7 +1052,7 @@ export function PhotoAlbumGallery({
                           type="button"
                           disabled={isDeleting}
                           onClick={() => handleDeletePhoto(photo)}
-                          aria-label="Delete photo"
+                          aria-label="Delete item"
                           className="inline-flex items-center gap-1 rounded-[2px] px-2 py-1 text-xs text-[#6C7D84] transition-colors hover:bg-[#B84A39]/10 hover:text-[#B84A39] disabled:opacity-50"
                         >
                           {isDeleting ? (
@@ -773,10 +1069,10 @@ export function PhotoAlbumGallery({
               );
             })}
           </div>
-        </>
+        </section>
       )}
 
-      {/* Full-Screen Lightbox */}
+      {/* Full-Screen Lightbox (Photos & Videos) */}
       <AnimatePresence>
         {activePhoto && lightboxIndex !== null && (
           <motion.div
@@ -786,12 +1082,13 @@ export function PhotoAlbumGallery({
             transition={{ duration: 0.22 }}
             role="dialog"
             aria-modal="true"
-            aria-label="Full-screen photo viewer"
+            aria-label="Full-screen media viewer"
             className="fixed inset-0 z-50 flex flex-col justify-between bg-[#0D1D24]/95 p-4 text-[#F4F0E7] sm:p-8"
           >
             <div className="flex items-center justify-between">
               <span className="eyebrow-label text-xs text-[#F4F0E7]/75">
-                {lightboxIndex + 1} / {photos.length} · {destination}
+                {lightboxIndex + 1} / {visiblePhotos.length} ·{" "}
+                {activeMiniAlbum ? activeMiniAlbum.uploaderName : destination}
               </span>
 
               <button
@@ -805,36 +1102,46 @@ export function PhotoAlbumGallery({
             </div>
 
             <div className="relative my-auto flex max-h-[75vh] flex-1 items-center justify-center py-4">
-              {photos.length > 1 && (
+              {visiblePhotos.length > 1 && (
                 <button
                   type="button"
                   onClick={() =>
                     setLightboxIndex(
-                      (lightboxIndex - 1 + photos.length) % photos.length
+                      (lightboxIndex - 1 + visiblePhotos.length) %
+                        visiblePhotos.length
                     )
                   }
-                  aria-label="Previous photo"
+                  aria-label="Previous item"
                   className="glass-pill absolute left-1 z-10 flex h-10 w-10 items-center justify-center rounded-full text-[#F4F0E7] hover:border-[#D8A878] sm:left-4"
                 >
                   <ChevronLeft className="h-5 w-5" />
                 </button>
               )}
 
-              {activePhoto.signed_url && (
-                <img
-                  src={activePhoto.signed_url}
-                  alt={activePhoto.caption || destination}
-                  className="max-h-[72vh] max-w-full rounded-[2px] object-contain shadow-2xl"
-                />
-              )}
+              {activePhoto.signed_url &&
+                (isVideoStoragePath(activePhoto.storage_path) ? (
+                  <video
+                    src={activePhoto.signed_url}
+                    controls
+                    autoPlay
+                    playsInline
+                    className="max-h-[72vh] max-w-full rounded-[2px] shadow-2xl"
+                  />
+                ) : (
+                  <img
+                    src={activePhoto.signed_url}
+                    alt={activePhoto.caption || destination}
+                    className="max-h-[72vh] max-w-full rounded-[2px] object-contain shadow-2xl"
+                  />
+                ))}
 
-              {photos.length > 1 && (
+              {visiblePhotos.length > 1 && (
                 <button
                   type="button"
                   onClick={() =>
-                    setLightboxIndex((lightboxIndex + 1) % photos.length)
+                    setLightboxIndex((lightboxIndex + 1) % visiblePhotos.length)
                   }
-                  aria-label="Next photo"
+                  aria-label="Next item"
                   className="glass-pill absolute right-1 z-10 flex h-10 w-10 items-center justify-center rounded-full text-[#F4F0E7] hover:border-[#D8A878] sm:right-4"
                 >
                   <ChevronRight className="h-5 w-5" />
@@ -880,7 +1187,7 @@ export function PhotoAlbumGallery({
                     className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#F4F0E7]/20 px-3 py-2 text-xs text-[#F4F0E7]/85 hover:border-[#B84A39] hover:text-[#F4F0E7]"
                   >
                     <Trash2 className="h-3.5 w-3.5 text-[#D8A878]" />
-                    <span>Delete photo</span>
+                    <span>Delete</span>
                   </button>
                 )}
               </div>

@@ -1,133 +1,128 @@
-export const ALLOWED_IMAGE_TYPES = new Set([
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB raw image
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB video clip
+const MAX_DIMENSION = 1920;
+const JPEG_QUALITY = 0.84;
+
+const ALLOWED_IMAGE_TYPES = new Set([
   "image/jpeg",
-  "image/jpg",
   "image/png",
   "image/webp",
 ]);
 
-export const MAX_RAW_FILE_BYTES = 20 * 1024 * 1024; // 20 MB raw before compression
-export const MAX_COMPRESSED_FILE_BYTES = 6 * 1024 * 1024; // 6 MB post-compression
+const ALLOWED_VIDEO_TYPES = new Set([
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+]);
 
-export interface PreparedPhotoFile {
-  file: File;
-  extension: "jpg" | "png" | "webp";
-  previewUrl: string;
+export function isVideoMimeType(mimeType: string): boolean {
+  return ALLOWED_VIDEO_TYPES.has(mimeType.toLowerCase());
+}
+
+export function isVideoStoragePath(storagePath: string): boolean {
+  return /\.(mp4|webm|mov)$/i.test(storagePath);
 }
 
 export function validateRawImageFile(file: File): string | null {
-  if (!ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase())) {
-    return `"${file.name}" must be a JPEG, PNG, or WebP image.`;
+  const mime = file.type.toLowerCase();
+
+  if (ALLOWED_IMAGE_TYPES.has(mime)) {
+    if (file.size > MAX_IMAGE_BYTES) {
+      return `${file.name} exceeds the 15 MB image limit.`;
+    }
+    return null;
   }
-  if (file.size <= 0) {
-    return `"${file.name}" is empty.`;
+
+  if (ALLOWED_VIDEO_TYPES.has(mime)) {
+    if (file.size > MAX_VIDEO_BYTES) {
+      return `${file.name} exceeds the 50 MB video limit.`;
+    }
+    return null;
   }
-  if (file.size > MAX_RAW_FILE_BYTES) {
-    return `"${file.name}" exceeds the 20 MB source limit.`;
-  }
-  return null;
+
+  return `${file.name} must be a JPG, PNG, WebP image or MP4, WebM, MOV video.`;
 }
 
-function loadImageElement(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("Could not decode image."));
-    img.src = src;
-  });
+function getVideoExtension(file: File): string {
+  const mime = file.type.toLowerCase();
+  if (mime === "video/webm") return "webm";
+  if (mime === "video/quicktime") return "mov";
+  return "mp4";
 }
 
-function canvasToBlob(
-  canvas: HTMLCanvasElement,
-  mimeType: string,
-  quality: number
-): Promise<Blob | null> {
-  return new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), mimeType, quality);
-  });
-}
-
-export async function prepareAndCompressPhoto(
-  file: File,
-  maxDimension = 1920
-): Promise<PreparedPhotoFile> {
-  const validationError = validateRawImageFile(file);
-  if (validationError) {
-    throw new Error(validationError);
+export async function prepareAndCompressPhoto(file: File): Promise<{
+  file: File;
+  extension: string;
+  previewUrl: string;
+  isVideo: boolean;
+}> {
+  if (isVideoMimeType(file.type)) {
+    return {
+      file,
+      extension: getVideoExtension(file),
+      previewUrl: URL.createObjectURL(file),
+      isVideo: true,
+    };
   }
 
-  const objectUrl = URL.createObjectURL(file);
+  const bitmapUrl = URL.createObjectURL(file);
 
   try {
-    const img = await loadImageElement(objectUrl);
-    const naturalWidth = img.naturalWidth || img.width;
-    const naturalHeight = img.naturalHeight || img.height;
-
-    if (!naturalWidth || !naturalHeight) {
-      throw new Error(`"${file.name}" has invalid image dimensions.`);
-    }
-
-    const scale = Math.min(1, maxDimension / Math.max(naturalWidth, naturalHeight));
-    const targetWidth = Math.max(1, Math.round(naturalWidth * scale));
-    const targetHeight = Math.max(1, Math.round(naturalHeight * scale));
-
-    const canvas = document.createElement("canvas");
-    canvas.width = targetWidth;
-    canvas.height = targetHeight;
-
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      throw new Error("Unable to initialize image compressor.");
-    }
-
-    ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-
-    const normalizedType = file.type.toLowerCase();
-    const outputMime =
-      normalizedType === "image/png" && scale === 1 && file.size <= 1_500_000
-        ? "image/png"
-        : normalizedType === "image/webp"
-          ? "image/webp"
-          : "image/jpeg";
-
-    const outputExt: "jpg" | "png" | "webp" =
-      outputMime === "image/png"
-        ? "png"
-        : outputMime === "image/webp"
-          ? "webp"
-          : "jpg";
-
-    const quality = outputMime === "image/png" ? 1 : 0.84;
-    const blob = await canvasToBlob(canvas, outputMime, quality);
-
-    if (!blob) {
-      throw new Error(`Failed to compress "${file.name}".`);
-    }
-
-    const finalBlob =
-      scale === 1 && file.size < blob.size && normalizedType === outputMime
-        ? file
-        : blob;
-
-    if (finalBlob.size > MAX_COMPRESSED_FILE_BYTES) {
-      throw new Error(
-        `"${file.name}" is still larger than 6 MB after compression.`
-      );
-    }
-
-    const baseName = file.name.replace(/\.[^.]+$/, "") || "memory";
-    const compressedFile = new File([finalBlob], `${baseName}.${outputExt}`, {
-      type: outputMime,
-      lastModified: Date.now(),
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not decode image."));
+      el.src = bitmapUrl;
     });
 
-    const previewUrl = URL.createObjectURL(compressedFile);
+    let { width, height } = img;
+    if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
+      if (width >= height) {
+        height = Math.round((height * MAX_DIMENSION) / width);
+        width = MAX_DIMENSION;
+      } else {
+        width = Math.round((width * MAX_DIMENSION) / height);
+        height = MAX_DIMENSION;
+      }
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("Canvas context unavailable.");
+    }
+
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const outputType =
+      file.type === "image/png" ? "image/png" : "image/jpeg";
+    const extension = outputType === "image/png" ? "png" : "jpg";
+
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (result) => {
+          if (result) resolve(result);
+          else reject(new Error("Could not compress image."));
+        },
+        outputType,
+        JPEG_QUALITY
+      );
+    });
+
+    const baseName = file.name.replace(/\.[^.]+$/, "") || "photo";
+    const compressedFile = new File([blob], `${baseName}.${extension}`, {
+      type: outputType,
+    });
 
     return {
       file: compressedFile,
-      extension: outputExt,
-      previewUrl,
+      extension,
+      previewUrl: URL.createObjectURL(compressedFile),
+      isVideo: false,
     };
   } finally {
-    URL.revokeObjectURL(objectUrl);
+    URL.revokeObjectURL(bitmapUrl);
   }
 }
